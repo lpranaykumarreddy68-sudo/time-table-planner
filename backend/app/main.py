@@ -1,17 +1,21 @@
 """FastAPI application entrypoint backed by MongoDB Atlas (Vercel zero-config compatible)."""
 
 from contextlib import asynccontextmanager
+import logging
 import os
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 from pymongo.database import Database
+from pymongo.errors import PyMongoError
 
 from app.database import ensure_indexes_once, get_database, get_db
 from app.routers import academic, config, exports, substitutions, timetable
 from app.seed import seed_sample_data
 
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 
 def _parse_cors_origins() -> list[str]:
@@ -22,8 +26,12 @@ def _parse_cors_origins() -> list[str]:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    db = get_database()
-    ensure_indexes_once(db)
+    try:
+        db = get_database()
+        ensure_indexes_once(db)
+    except Exception as exc:
+        # Defer DB failures to request time so /, /docs, and /api/health stay reachable
+        logger.warning("Startup MongoDB initialization skipped: %s: %s", type(exc).__name__, exc)
     yield
 
 
@@ -52,9 +60,29 @@ app.include_router(substitutions.router)
 app.include_router(exports.router)
 
 
+@app.get("/", tags=["Health"])
+def root():
+    return {
+        "status": "ok",
+        "service": "Time Table Planner API",
+        "version": "2.0.0",
+        "health": "/api/health",
+        "docs": "/docs",
+    }
+
+
 @app.get("/api/health", tags=["Health"])
 def health_check(db: Database = Depends(get_db)):
-    db.client.admin.command("ping")
+    try:
+        db.client.admin.command("ping")
+    except PyMongoError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "MongoDB Atlas ping failed. Confirm cluster status and Network Access "
+                f"IP Allowlist (0.0.0.0/0 for Vercel). ({type(exc).__name__})"
+            ),
+        )
     return {"status": "ok", "database": db.name}
 
 

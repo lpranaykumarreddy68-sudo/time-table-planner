@@ -279,3 +279,24 @@ def test_substitution_finder(client):
             },
         )
         assert assign_res.status_code == 200
+
+
+def test_root_and_missing_mongo_uri_returns_503(monkeypatch):
+    import app.database as db_mod
+    monkeypatch.delenv("MONGO_URI", raising=False)
+    monkeypatch.setattr(db_mod, "_client", None)
+    monkeypatch.setattr(db_mod, "_client_uri", None)
+
+    # Clear overrides so real get_db() runs
+    app.dependency_overrides.clear()
+    with TestClient(app) as tc:
+        root_res = tc.get("/")
+        assert root_res.status_code == 200
+        assert root_res.json()["status"] == "ok"
+
+        docs_res = tc.get("/docs")
+        assert docs_res.status_code == 200
+
+        health_res = tc.get("/api/health")
+        assert health_res.status_code == 503
+        assert "MONGO_URI" in health_res.json()["detail"]

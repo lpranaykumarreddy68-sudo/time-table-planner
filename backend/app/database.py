@@ -2,46 +2,64 @@
 
 import os
 import threading
+import certifi
 from dotenv import load_dotenv
+from fastapi import HTTPException, status
 from pymongo import ASCENDING, IndexModel, MongoClient, ReturnDocument
 from pymongo.database import Database
+from pymongo.errors import PyMongoError
 
 load_dotenv()
 
-MONGO_URI = os.getenv("MONGO_URI", "")
-MONGO_DB_NAME = os.getenv("MONGO_DB_NAME", "timetable_db")
-
 _client: MongoClient | None = None
+_client_uri: str | None = None
 _client_lock = threading.Lock()
 _indexes_lock = threading.Lock()
 _initialized_targets: set[tuple[int, str]] = set()
 
 
+def _get_mongo_uri() -> str:
+    return os.getenv("MONGO_URI", "").strip()
+
+
+def _get_mongo_db_name() -> str:
+    return os.getenv("MONGO_DB_NAME", "timetable_db").strip() or "timetable_db"
+
+
 def get_client() -> MongoClient:
     """Return a singleton PyMongo MongoClient reused across warm serverless requests."""
-    global _client
-    if _client is None:
+    global _client, _client_uri
+    uri = _get_mongo_uri()
+    if not uri:
+        raise RuntimeError(
+            "MONGO_URI is not configured. Set MONGO_URI in Vercel Environment Variables or backend/.env."
+        )
+
+    if _client is None or _client_uri != uri:
         with _client_lock:
-            if _client is None:
-                if not MONGO_URI:
-                    raise RuntimeError("MONGO_URI is not configured in environment or backend/.env.")
-                _client = MongoClient(
-                    MONGO_URI,
-                    maxPoolSize=10,
-                    serverSelectionTimeoutMS=8000,
-                    connectTimeoutMS=10000,
-                )
+            if _client is None or _client_uri != uri:
+                kwargs: dict = {
+                    "maxPoolSize": 10,
+                    "serverSelectionTimeoutMS": 8000,
+                    "connectTimeoutMS": 10000,
+                    "retryWrites": True,
+                    "retryReads": True,
+                }
+                if uri.startswith("mongodb+srv://") or "tls=true" in uri.lower() or "ssl=true" in uri.lower():
+                    kwargs["tlsCAFile"] = certifi.where()
+                _client = MongoClient(uri, **kwargs)
+                _client_uri = uri
     return _client
 
 
 def get_database() -> Database:
     """Return the configured MongoDB database instance."""
-    return get_client()[MONGO_DB_NAME]
+    return get_client()[_get_mongo_db_name()]
 
 
 def ensure_indexes_once(db: Database) -> None:
     """Ensure MongoDB indexes are created safely once per cold start."""
-    target = (id(getattr(db, "client", None)), getattr(db, "name", MONGO_DB_NAME))
+    target = (id(getattr(db, "client", None)), getattr(db, "name", _get_mongo_db_name()))
     if target in _initialized_targets:
         return
     with _indexes_lock:
@@ -52,9 +70,23 @@ def ensure_indexes_once(db: Database) -> None:
 
 
 def get_db():
-    """FastAPI dependency yielding the active MongoDB database."""
-    db = get_database()
-    ensure_indexes_once(db)
+    """FastAPI dependency yielding the active MongoDB database with clean 503 diagnostics."""
+    try:
+        db = get_database()
+        ensure_indexes_once(db)
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        )
+    except PyMongoError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Database connection failed. Verify MONGO_URI and ensure MongoDB Atlas "
+                f"Network Access allows this host (e.g., 0.0.0.0/0 for Vercel). ({type(exc).__name__})"
+            ),
+        )
     yield db
 
 

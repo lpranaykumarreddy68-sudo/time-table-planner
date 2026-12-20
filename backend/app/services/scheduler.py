@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 import math
+import os
 import time
 from typing import Dict, List, Optional, Tuple
 import uuid
@@ -524,7 +525,7 @@ def generate_timetable(
 
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = time_limit_seconds
-    solver.parameters.num_search_workers = 8
+    solver.parameters.num_search_workers = min(4, max(1, os.cpu_count() or 1))
 
     status = solver.Solve(model)
     elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
