@@ -41,6 +41,7 @@ import {
   createMapping,
   updateMapping,
   deleteMapping,
+  readCache,
   extractErrorMessage,
 } from '../api/client';
 import { PASTEL_PALETTE } from '../utils/colors';
@@ -57,19 +58,20 @@ const TABS = [
 const ALL_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export default function SetupDataPage({ addToast }) {
+  const cachedCfg = readCache('time_config');
   const [activeTab, setActiveTab] = useState('time');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cachedCfg);
 
-  const [timeConfig, setTimeConfig] = useState(null);
-  const [departments, setDepartments] = useState([]);
-  const [classes, setClasses] = useState([]);
-  const [subjects, setSubjects] = useState([]);
-  const [teachers, setTeachers] = useState([]);
-  const [rooms, setRooms] = useState([]);
-  const [mappings, setMappings] = useState([]);
+  const [timeConfig, setTimeConfig] = useState(cachedCfg);
+  const [departments, setDepartments] = useState(readCache('departments') || []);
+  const [classes, setClasses] = useState(readCache('classes') || []);
+  const [subjects, setSubjects] = useState(readCache('subjects') || []);
+  const [teachers, setTeachers] = useState(readCache('teachers') || []);
+  const [rooms, setRooms] = useState(readCache('rooms') || []);
+  const [mappings, setMappings] = useState(readCache('mappings') || []);
 
-  const loadAll = async () => {
-    setLoading(true);
+  const loadAll = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [cfg, depts, cls, subjs, tchs, rms, maps] = await Promise.all([
         fetchTimeConfig(),
@@ -95,7 +97,7 @@ export default function SetupDataPage({ addToast }) {
   };
 
   useEffect(() => {
-    loadAll();
+    loadAll(!!cachedCfg);
   }, []);
 
   if (loading) {

@@ -4,10 +4,9 @@ from dataclasses import dataclass, field
 import math
 import os
 import time
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 import uuid
 
-from ortools.sat.python import cp_model
 from pymongo.database import Database
 
 from app.database import get_next_sequence, get_next_sequence_batch
@@ -355,6 +354,8 @@ def generate_timetable(
     working_days, teaching_periods, segments, eligible_rooms = _validate_and_prepare(
         time_config, mappings, rooms
     )
+
+    from ortools.sat.python import cp_model
 
     num_days = len(working_days)
     model = cp_model.CpModel()

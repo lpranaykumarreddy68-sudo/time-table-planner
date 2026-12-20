@@ -12,15 +12,16 @@ import {
   ArrowRight,
   Loader2,
 } from 'lucide-react';
-import { fetchDashboard, seedSampleData, extractErrorMessage } from '../api/client';
+import { fetchDashboard, seedSampleData, readCache, extractErrorMessage } from '../api/client';
 
 export default function DashboardPage({ onNavigate, addToast }) {
-  const [stats, setStats] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const initialCached = readCache('dashboard');
+  const [stats, setStats] = useState(initialCached);
+  const [loading, setLoading] = useState(!initialCached);
   const [seeding, setSeeding] = useState(false);
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const data = await fetchDashboard();
       setStats(data);
@@ -32,7 +33,7 @@ export default function DashboardPage({ onNavigate, addToast }) {
   };
 
   useEffect(() => {
-    load();
+    load(!!initialCached);
   }, []);
 
   const handleSeed = async () => {
@@ -52,13 +53,35 @@ export default function DashboardPage({ onNavigate, addToast }) {
     }
   };
 
-  if (loading || !stats) {
+  if (loading && !stats) {
     return (
-      <div className="flex h-64 items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-indigo-600" />
+      <div className="space-y-6 animate-pulse">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900">Academic Scheduling Overview</h1>
+            <p className="mt-1 text-sm text-slate-500">Connecting to live academic database...</p>
+          </div>
+          <div className="flex gap-2.5">
+            <div className="h-9 w-44 rounded-lg bg-slate-200/80" />
+            <div className="h-9 w-40 rounded-lg bg-indigo-200/80" />
+          </div>
+        </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="h-3 w-28 rounded bg-slate-200" />
+              <div className="mt-4 h-7 w-14 rounded bg-slate-200" />
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+          <div className="lg:col-span-2 h-64 rounded-xl border border-slate-200 bg-white p-6 shadow-sm" />
+          <div className="h-64 rounded-xl border border-slate-200 bg-white p-6 shadow-sm" />
+        </div>
       </div>
     );
   }
+  if (!stats) return null;
 
   const statCards = [
     { label: 'Classes / Sections', value: stats.classes_count, icon: Users, color: 'bg-sky-50 text-sky-600' },

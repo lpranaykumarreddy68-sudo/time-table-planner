@@ -4,14 +4,6 @@ import csv
 import io
 from typing import Dict, List, Optional, Tuple
 
-from openpyxl import Workbook
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4, landscape
-from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-
 
 def _filter_entries(
     entries: List[dict],
@@ -105,6 +97,9 @@ def generate_excel_bytes(
     entity_id: Optional[int] = None,
 ) -> bytes:
     """Export a formatted grid timetable as an Excel (.xlsx) workbook."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+
     filtered, title = _filter_entries(entries, view_type, entity_id)
     ordered_slots = sorted(time_config["period_slots"], key=lambda x: x["index"])
     working_days = list(time_config["working_days"])
@@ -188,6 +183,12 @@ def generate_pdf_bytes(
     entity_id: Optional[int] = None,
 ) -> bytes:
     """Export a clean landscape A4 PDF timetable grid using ReportLab."""
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
     filtered, title = _filter_entries(entries, view_type, entity_id)
     ordered_slots = sorted(time_config["period_slots"], key=lambda x: x["index"])
     working_days = list(time_config["working_days"])

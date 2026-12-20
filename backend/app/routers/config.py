@@ -1,5 +1,6 @@
 """Routers for Time Configuration and Dashboard Overview (MongoDB)."""
 
+from concurrent.futures import ThreadPoolExecutor
 from fastapi import APIRouter, Depends
 from pymongo.database import Database
 
@@ -73,10 +74,25 @@ def upsert_time_config(payload: TimeConfigBase, db: Database = Depends(get_db)):
 
 @router.get("/dashboard", response_model=DashboardStats)
 def get_dashboard_stats(db: Database = Depends(get_db)):
-    subjects_by_id = {s["id"]: s for s in db["subjects"].find()}
-    teachers = list(db["teachers"].find().sort("name", 1))
-    classes = list(db["class_sections"].find().sort("name", 1))
-    mappings = list(db["course_mappings"].find())
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        f_subjects = pool.submit(lambda: {s["id"]: s for s in db["subjects"].find({}, {"_id": 0, "id": 1, "weekly_hours": 1})})
+        f_teachers = pool.submit(lambda: list(db["teachers"].find({}, {"_id": 0, "id": 1, "name": 1, "max_hours_per_week": 1}).sort("name", 1)))
+        f_classes = pool.submit(lambda: list(db["class_sections"].find({}, {"_id": 0, "id": 1, "name": 1}).sort("name", 1)))
+        f_mappings = pool.submit(lambda: list(db["course_mappings"].find({}, {"_id": 0, "subject_id": 1, "teacher_id": 1, "class_section_id": 1})))
+        f_active_run = pool.submit(lambda: db["timetable_runs"].find_one({"is_active": True}, sort=[("id", -1)]))
+        f_depts_cnt = pool.submit(lambda: db["departments"].count_documents({}))
+        f_rooms = pool.submit(lambda: list(db["rooms"].find({}, {"_id": 0, "room_type": 1})))
+
+        subjects_by_id = f_subjects.result()
+        teachers = f_teachers.result()
+        classes = f_classes.result()
+        mappings = f_mappings.result()
+        active_run = f_active_run.result()
+        departments_count = f_depts_cnt.result()
+        rooms_list = f_rooms.result()
+
+    rooms_count = sum(1 for r in rooms_list if r.get("room_type") == "Classroom")
+    labs_count = sum(1 for r in rooms_list if r.get("room_type") == "Lab")
 
     teacher_hours = {t["id"]: 0 for t in teachers}
     class_hours = {c["id"]: 0 for c in classes}
@@ -91,7 +107,6 @@ def get_dashboard_stats(db: Database = Depends(get_db)):
         teacher_hours[m["teacher_id"]] = teacher_hours.get(m["teacher_id"], 0) + hrs
         class_hours[m["class_section_id"]] = class_hours.get(m["class_section_id"], 0) + hrs
 
-    active_run = db["timetable_runs"].find_one({"is_active": True}, sort=[("id", -1)])
     active_run_summary = None
     if active_run:
         entry_count = db["schedule_entries"].count_documents({"timetable_run_id": active_run["id"]})
@@ -108,12 +123,12 @@ def get_dashboard_stats(db: Database = Depends(get_db)):
         )
 
     return DashboardStats(
-        departments_count=db["departments"].count_documents({}),
+        departments_count=departments_count,
         classes_count=len(classes),
         subjects_count=len(subjects_by_id),
         teachers_count=len(teachers),
-        rooms_count=db["rooms"].count_documents({"room_type": "Classroom"}),
-        labs_count=db["rooms"].count_documents({"room_type": "Lab"}),
+        rooms_count=rooms_count,
+        labs_count=labs_count,
         mappings_count=len(mappings),
         total_mapped_hours=total_mapped_hours,
         active_run=active_run_summary,

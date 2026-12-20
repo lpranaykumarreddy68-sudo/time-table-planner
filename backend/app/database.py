@@ -57,15 +57,25 @@ def get_database() -> Database:
     return get_client()[_get_mongo_db_name()]
 
 
+INDEXES_VERSION = 2
+
+
 def ensure_indexes_once(db: Database) -> None:
-    """Ensure MongoDB indexes are created safely once per cold start."""
+    """Ensure MongoDB indexes are created safely once per cold start (with fast DB version sentinel)."""
     target = (id(getattr(db, "client", None)), getattr(db, "name", _get_mongo_db_name()))
     if target in _initialized_targets:
         return
     with _indexes_lock:
         if target in _initialized_targets:
             return
-        ensure_indexes(db)
+        meta = db["counters"].find_one({"_id": "__indexes_version"}, projection={"version": 1})
+        if not meta or int(meta.get("version", 0)) < INDEXES_VERSION:
+            ensure_indexes(db)
+            db["counters"].update_one(
+                {"_id": "__indexes_version"},
+                {"$set": {"version": INDEXES_VERSION}},
+                upsert=True,
+            )
         _initialized_targets.add(target)
 
 
